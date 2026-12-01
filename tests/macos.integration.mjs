@@ -41,7 +41,7 @@ test('native iTerm2 dedicated test windows: four live viewers, 2x2 geometry, ove
   const sessions = await iterm.snapshot(w.windowId); assert.equal(sessions.length, 4);
   assert.ok(Math.max(...sessions.map(s => s.columns)) - Math.min(...sessions.map(s => s.columns)) <= 2, 'Columns form two balanced halves');
   assert.ok(Math.max(...sessions.map(s => s.rows)) - Math.min(...sessions.map(s => s.rows)) <= 2, 'Rows form two balanced halves');
-  for (let i = 0; i < panes.length; i++) await appendFile(panes[i].logFilePath, `\u001b[32mMONITOR_NATIVE_TEST_${i}\u001b[0m\n`);
+  for (let i = 0; i < panes.length; i++) await appendFile(panes[i].logFilePath, `\u001b[32mMONITOR_NATIVE_TEST_${i}\u001b[0m\n${JSON.stringify({ level: 'info', message: `MONITOR_JSON_TEST_${i}` })}\n`);
   // Read only the four just-created exact UUID-owned sessions, never other windows.
   const run = promisify(execFile);
   for (let i = 0; i < panes.length; i++) {
@@ -52,7 +52,7 @@ test('native iTerm2 dedicated test windows: four live viewers, 2x2 geometry, ove
       const { stdout } = await run('/usr/bin/osascript', [resolve('tests/native-observe.applescript'), w.windowId, session.sessionId, session.owner], {
         timeout: 3000, maxBuffer: 65536, env: { HOME: homedir(), PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8' },
       });
-      observed = stdout.includes(`MONITOR_NATIVE_TEST_${i}`) && stdout.includes(`Test agent ${i + 1}`);
+      observed = stdout.includes(`MONITOR_NATIVE_TEST_${i}`) && stdout.includes(`Test agent ${i + 1}`) && stdout.includes(`MONITOR_JSON_TEST_${i}`) && stdout.includes('INFO') && !stdout.includes('"level":"info"');
       if (!observed) await new Promise(r => setTimeout(r, 100));
     }
     assert.ok(observed, 'Dedicated viewer displayed its own header and live log');

@@ -1,6 +1,6 @@
 {
   "name": "glm-agent-monitor-mcp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "MIT",
   "author": "Jad Doueik",
   "repository": { "type": "git", "url": "git+https://github.com/jaddoueik1/iterm-mcp.git" },

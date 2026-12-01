@@ -65,3 +65,11 @@ The actual public download URL was then exercised using `npx --yes --ignore-scri
 ```
 
 npmjs.com publication requires separately configured npm authorization; no local npm login or repository NPM_TOKEN was configured. The published GitHub Release `.tgz` is an npm-compatible distribution independent of npmjs account credentials. The included workflows remain available once hosted execution and npm authorization are enabled.
+
+## Readable logs, v1.1.0
+
+The presentation enhancement adds colored agent/task headers; timestamped text; role/severity labels; JSON/JSONL/SSE decoding; text/thought/tool-input delta coalescing; indented tool arguments and generic JSON; and final elapsed/record/byte summaries. Original log bytes and existing orchestration consumers remain unchanged. JSON decoding precedes the terminal-control filter. Pending records, detail depth/node count, and formatted writes are bounded; JSON-looking prompts have a bounded idle fallback. Multiple completion choices retain their indexed representation instead of mixing output. MCP identity now reads the version from its fixed packaged metadata file.
+
+Verification: the strict build and **61 ordinary tests** passed; the real clean npm-install smoke test passed with MCP version 1.1.0; the final native iTerm2 suite passed with plain/JSON output, actual 2×2 geometry, spillover, explicit splits and cleanup. The dependency/license set remains unchanged and its offline audit passed. Independent review findings were reproduced by failing regression tests and fixed before release.
+
+One earlier native attempt failed `Dedicated window disappears after native closure animation` at the existing four-second close assertion. Its exact test session was missing when inspected afterward, and the final native rerun passed without changing closure code, test close timeouts or iTerm2 preferences. This is recorded as native close-timing variability; no hosted CI success or real GLM execution is claimed.

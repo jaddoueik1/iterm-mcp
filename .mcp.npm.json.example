@@ -3,7 +3,7 @@
     "glm-agent-monitor": {
       "type": "stdio",
       "command": "npx",
-      "args": ["--yes", "--ignore-scripts", "glm-agent-monitor-mcp@1.0.0"]
+      "args": ["--yes", "--ignore-scripts", "glm-agent-monitor-mcp@1.1.0"]
     }
   }
 }

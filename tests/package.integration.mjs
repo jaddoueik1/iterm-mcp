@@ -41,6 +41,7 @@ test('published tarball runs from a clean npm installation and ships only its in
   let stderr = ''; transport.stderr?.on('data', chunk => { stderr += chunk; });
   t.after(() => client.close());
   await client.connect(transport);
+  assert.equal(client.getServerVersion().version, pkg.version, 'MCP identity matches the installed package version');
   assert.equal((await client.listTools()).tools.length, 5);
   const list = await client.callTool({ name: 'list-agent-panes', arguments: {} });
   assert.deepEqual(JSON.parse(list.content[0].text), { workspaces: [] });

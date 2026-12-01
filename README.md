@@ -15,16 +15,16 @@ It exposes exactly five tools. There is no agent launcher, shell tool, arbitrary
 Use the prebuilt npm tarball from the versioned GitHub release; no checkout or build is required:
 
 ```sh
-claude mcp add --transport stdio --scope user glm-agent-monitor -- npx --yes --ignore-scripts https://github.com/jaddoueik1/iterm-mcp/releases/download/v1.0.0/glm-agent-monitor-mcp-1.0.0.tgz
+claude mcp add --transport stdio --scope user glm-agent-monitor -- npx --yes --ignore-scripts https://github.com/jaddoueik1/iterm-mcp/releases/download/v1.1.0/glm-agent-monitor-mcp-1.1.0.tgz
 claude mcp get glm-agent-monitor
 ```
 
 Alternatively merge `.mcp.json.example` into your project's MCP configuration. It uses the same pinned release URL. The tarball contains the compiled server, viewer, fixed AppleScript, Claude skill, documentation and license. `--ignore-scripts` disables dependency install hooks. npm/npx downloads packages before launching the server; the running monitor never downloads updates or initiates network requests. Change the pinned version explicitly when upgrading.
 
-Once `glm-agent-monitor-mcp@1.0.0` is published to npmjs.com, the equivalent short registration is:
+Once `glm-agent-monitor-mcp@1.1.0` is published to npmjs.com, the equivalent short registration is:
 
 ```sh
-claude mcp add --transport stdio --scope user glm-agent-monitor -- npx --yes --ignore-scripts glm-agent-monitor-mcp@1.0.0
+claude mcp add --transport stdio --scope user glm-agent-monitor -- npx --yes --ignore-scripts glm-agent-monitor-mcp@1.1.0
 ```
 
 `.mcp.npm.json.example` contains that registry-based configuration. GitHub release tarballs work independently of npmjs publishing credentials.
@@ -68,7 +68,7 @@ Alternatively put that `SKILL.md` under `.claude/skills/glm-agent-monitor/` in t
 For an npm-only installation, install the versioned release tarball into a chosen local tools directory and copy the bundled skill from its installed package:
 
 ```sh
-npm install --prefix "$HOME/.local/share/glm-agent-monitor" --ignore-scripts --omit=dev https://github.com/jaddoueik1/iterm-mcp/releases/download/v1.0.0/glm-agent-monitor-mcp-1.0.0.tgz
+npm install --prefix "$HOME/.local/share/glm-agent-monitor" --ignore-scripts --omit=dev https://github.com/jaddoueik1/iterm-mcp/releases/download/v1.1.0/glm-agent-monitor-mcp-1.1.0.tgz
 mkdir -p "$HOME/.claude/skills/glm-agent-monitor"
 cp "$HOME/.local/share/glm-agent-monitor/node_modules/glm-agent-monitor-mcp/skills/glm-agent-monitor/SKILL.md" "$HOME/.claude/skills/glm-agent-monitor/SKILL.md"
 ```
@@ -92,6 +92,42 @@ GLM process ── stdout/stderr ── existing consumer + log mirror ── pr
 The server generates workspace UUIDs, pane UUIDs and private log paths. AppleScript returns actual native window/session IDs. Before a split or close, scripts resolve the exact session within its recorded window and check its random ownership marker. No operation targets the focused window/session. A single queue serializes native and registry mutations across workspaces; delayed closes wait outside it.
 
 Viewers run a fixed Node helper with a minimal environment. They read generated control files and stream the generated log in 16 KiB chunks, honor output backpressure, and preserve printable text, CR/LF/TAB and ANSI SGR colors/styles. OSC/DCS and non-SGR terminal controls are filtered to prevent terminal actions. The original log bytes remain unchanged. No log content goes through MCP.
+
+## Readable log presentation
+
+Each pane shows a colored agent/task header, a timestamped timeline, and a colored completion summary:
+
+```text
+╭─ GLM AGENT
+│ Implementation agent
+│ builder  RUNNING
+│ Make logs easier to follow
+╰──────────────────────
+
+12:34:56 INFO   Scanning source files
+12:34:56 THINK  Check the implementation first
+12:34:57 TOOL   read_file
+         │ {
+         │   "path": "src/index.ts"
+         │ }
+12:34:58 ASSIST Updated the formatter.
+12:34:58 ERROR  Error: Could not read source
+         │     at reader.ts:4
+
+╭─ COMPLETED  exit 0
+│ Elapsed 00:12  · 8 records · 4.2 KiB
+╰──────────────────────
+```
+
+Plain text retains its original characters, indentation, ANSI colors, blank lines and carriage returns, with a timestamp before each record. Partial prompts are shown when the reader reaches the current end of the file, without waiting for a newline. Severity prefixes are colored when doing so will not override existing source ANSI styles.
+
+JSON/JSONL records are decoded into readable messages. The viewer understands common level/message logs, assistant/user/system messages, text and thinking blocks, tool calls and results, OpenAI-compatible completion/delta envelopes, stream-event content blocks, and SSE `data:` records. Consecutive text/thought/tool-input deltas are joined into continuous output. Unknown JSON is indented as data; malformed lines fall back to text. Errors retain their stack traces.
+
+Multiple completion choices retain their indexed structured representation so their text cannot be mixed together. Usage-only events and unsupported envelopes remain visible. A fragment that still resembles incomplete JSON after ten idle polls falls back to live text (about one second with the default poll interval), keeping shell-style prompts visible without waiting for completion.
+
+This is a presentation layer: raw `.log` files and existing orchestration consumers keep their original bytes. Timestamps indicate when the viewer presented the record; elapsed time measures monitoring time, not a separately measured GLM process runtime. The final status comes only from Claude Code's lifecycle report. Set `delayMs` on `close-agent-pane` (for example 1500) to leave the summary visible before closing.
+
+Pending records are capped at 16 Ki characters. Oversized records stream as text; deeply nested or exceptionally wide JSON details have an explicit display-limit notice. Original files remain complete. Terminal controls are filtered **after** JSON decoding, including escaped OSC/clipboard commands. No shell commands are run to format output.
 
 Every viewer checks a private heartbeat lease; it stops within about 15 seconds of a server crash, or sooner when its control state is stopped. Output stalls have a 15-second bound. The server handles stdin EOF, SIGINT, SIGTERM and SIGHUP by draining queued operations, cancelling closure delays, stopping viewers and closing verified managed windows. A forced kill can leave exited viewer panes visible, depending on the iTerm2 profile's behavior after a command exits. No registry is adopted after restart.
 

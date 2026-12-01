@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import { readFileSync } from 'node:fs';
 import { type Config, readConfig } from './config.js';
 import { ItermClient } from './iterm/iterm-client.js';
 import { LogManager } from './logs/log-manager.js';
@@ -16,7 +17,8 @@ function publicError(error: unknown): string {
   return 'Monitor operation failed; check private directory permissions, managed session ownership, and iTerm2 Automation access';
 }
 export function createServer(monitor: Monitor): McpServer {
-  const server = new McpServer({ name: 'glm-agent-monitor', version: '1.0.0' });
+  const metadata = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+  const server = new McpServer({ name: 'glm-agent-monitor', version: metadata.version });
   async function result(work: () => Promise<unknown>) {
     try {
       const value = await work();
