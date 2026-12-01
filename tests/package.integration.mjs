@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, realpath, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdtemp, realpath, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFile } from 'node:child_process';
@@ -19,12 +19,13 @@ test('published tarball runs from a clean npm installation and ships only its in
   assert.notEqual(pkg.private, true, 'package must be publishable');
   assert.equal(pkg.repository.url, 'git+https://github.com/jaddoueik1/iterm-mcp.git');
   const paths = packed.files.map(file => file.path);
-  for (const path of ['dist/index.js', 'dist/logs/log-viewer.js', 'dist/iterm/scripts/monitor.applescript', 'skills/glm-agent-monitor/SKILL.md', 'README.md', 'SECURITY.md', 'LICENSE', '.mcp.json.example']) {
+  for (const path of ['dist/index.js', 'dist/watch.js', 'dist/logs/compact-output.js', 'dist/logs/log-viewer.js', 'dist/iterm/scripts/monitor.applescript', 'skills/glm-agent-monitor/SKILL.md', 'README.md', 'SECURITY.md', 'LICENSE', '.mcp.json.example']) {
     assert.ok(paths.includes(path), `Missing required distribution file ${path}`);
   }
   assert.ok(paths.every(path => /^(dist\/|skills\/|examples\/mirror-output\.mjs$|README\.md$|SECURITY\.md$|LICENSE$|package\.json$|\.mcp(?:\.local|\.npm)?\.json\.example$)/.test(path)), 'Only allowlisted public files are shipped');
   assert.ok(paths.every(path => !/^(?:logs|state)(\/|$)/.test(path) && !/(^|\/)(?:node_modules|\.git|\.npmrc)(\/|$)/.test(path) && !path.endsWith('.log')));
   assert.ok((packed.files.find(file => file.path === 'dist/index.js').mode & 0o111) !== 0, 'bin entry must be executable');
+  assert.ok((packed.files.find(file => file.path === 'dist/watch.js').mode & 0o111) !== 0, 'watcher bin must be executable');
   assert.equal(pkg.scripts.postinstall, undefined); assert.equal(pkg.scripts.install, undefined);
   const prefix = join(base, 'installed');
   await run(npm, ['install', '--prefix', prefix, '--ignore-scripts', '--omit=dev', '--no-audit', '--no-fund', '--no-package-lock', join(base, packed.filename)], options);
@@ -32,6 +33,11 @@ test('published tarball runs from a clean npm installation and ships only its in
   await assert.rejects(stat(join(installed, 'src')));
   await assert.rejects(stat(join(installed, 'node_modules', 'typescript')));
   assert.ok((await readFile(join(installed, 'dist/iterm/scripts/monitor.applescript'), 'utf8')).includes('user.glm_monitor'));
+  const source = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { description: 'Check example', command: 'first line\nHIDDEN_SCRIPT_BODY' } }] } }) + '\n';
+  const log = join(base, 'example.log'); await writeFile(log, source);
+  const watch = await run(join(prefix, 'node_modules/.bin/glm-watch'), ['-n', log], { ...options, env: { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: base } });
+  assert.match(watch.stdout, /Check example/); assert.equal(watch.stdout.includes('HIDDEN_SCRIPT_BODY'), false);
+  assert.equal(await readFile(log, 'utf8'), source);
   const client = new Client({ name: 'installed-package-test', version: '1.0.0' });
   const bin = join(prefix, 'node_modules', '.bin', 'glm-agent-monitor-mcp');
   const transport = new StdioClientTransport({

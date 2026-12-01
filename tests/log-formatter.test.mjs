@@ -4,7 +4,7 @@ import { LogFormatter, agentFooter, maxRecordCharacters } from '../dist/logs/log
 import { AnsiFilter } from '../dist/logs/ansi-filter.js';
 
 const plain = text => text.replace(/\u001b\[[0-9;:]*m/g, '');
-const formatter = () => new LogFormatter(() => new Date(2026, 11, 1, 12, 34, 56));
+const formatter = () => new LogFormatter(() => new Date(2026, 11, 1, 12, 34, 56), { compact: false });
 
 test('partial text appears before a newline, retaining Unicode, blank lines, CR and existing ANSI styles', () => {
   const f = formatter();

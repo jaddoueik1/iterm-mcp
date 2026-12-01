@@ -15,16 +15,16 @@ It exposes exactly five tools. There is no agent launcher, shell tool, arbitrary
 Use the prebuilt npm tarball from the versioned GitHub release; no checkout or build is required:
 
 ```sh
-claude mcp add --transport stdio --scope user glm-agent-monitor -- npx --yes --ignore-scripts https://github.com/jaddoueik1/iterm-mcp/releases/download/v1.1.0/glm-agent-monitor-mcp-1.1.0.tgz
+claude mcp add --transport stdio --scope user glm-agent-monitor -- npx --yes --ignore-scripts https://github.com/jaddoueik1/iterm-mcp/releases/download/v1.2.0/glm-agent-monitor-mcp-1.2.0.tgz
 claude mcp get glm-agent-monitor
 ```
 
 Alternatively merge `.mcp.json.example` into your project's MCP configuration. It uses the same pinned release URL. The tarball contains the compiled server, viewer, fixed AppleScript, Claude skill, documentation and license. `--ignore-scripts` disables dependency install hooks. npm/npx downloads packages before launching the server; the running monitor never downloads updates or initiates network requests. Change the pinned version explicitly when upgrading.
 
-Once `glm-agent-monitor-mcp@1.1.0` is published to npmjs.com, the equivalent short registration is:
+Once `glm-agent-monitor-mcp@1.2.0` is published to npmjs.com, the equivalent short registration is:
 
 ```sh
-claude mcp add --transport stdio --scope user glm-agent-monitor -- npx --yes --ignore-scripts glm-agent-monitor-mcp@1.1.0
+claude mcp add --transport stdio --scope user glm-agent-monitor -- npx --yes --ignore-scripts glm-agent-monitor-mcp@1.2.0
 ```
 
 `.mcp.npm.json.example` contains that registry-based configuration. GitHub release tarballs work independently of npmjs publishing credentials.
@@ -68,7 +68,7 @@ Alternatively put that `SKILL.md` under `.claude/skills/glm-agent-monitor/` in t
 For an npm-only installation, install the versioned release tarball into a chosen local tools directory and copy the bundled skill from its installed package:
 
 ```sh
-npm install --prefix "$HOME/.local/share/glm-agent-monitor" --ignore-scripts --omit=dev https://github.com/jaddoueik1/iterm-mcp/releases/download/v1.1.0/glm-agent-monitor-mcp-1.1.0.tgz
+npm install --prefix "$HOME/.local/share/glm-agent-monitor" --ignore-scripts --omit=dev https://github.com/jaddoueik1/iterm-mcp/releases/download/v1.2.0/glm-agent-monitor-mcp-1.2.0.tgz
 mkdir -p "$HOME/.claude/skills/glm-agent-monitor"
 cp "$HOME/.local/share/glm-agent-monitor/node_modules/glm-agent-monitor-mcp/skills/glm-agent-monitor/SKILL.md" "$HOME/.claude/skills/glm-agent-monitor/SKILL.md"
 ```
@@ -106,13 +106,11 @@ Each pane shows a colored agent/task header, a timestamped timeline, and a color
 
 12:34:56 INFO   Scanning source files
 12:34:56 THINK  Check the implementation first
-12:34:57 TOOL   read_file
-         │ {
-         │   "path": "src/index.ts"
-         │ }
+12:34:57 TOOL   Read · src/index.ts
+12:34:57 RESULT Read · src/index.ts · done · 120 lines
 12:34:58 ASSIST Updated the formatter.
 12:34:58 ERROR  Error: Could not read source
-         │     at reader.ts:4
+              │     at reader.ts:4
 
 ╭─ COMPLETED  exit 0
 │ Elapsed 00:12  · 8 records · 4.2 KiB
@@ -121,15 +119,37 @@ Each pane shows a colored agent/task header, a timestamped timeline, and a color
 
 Plain text retains its original characters, indentation, ANSI colors, blank lines and carriage returns, with a timestamp before each record. Partial prompts are shown when the reader reaches the current end of the file, without waiting for a newline. Severity prefixes are colored when doing so will not override existing source ANSI styles.
 
-JSON/JSONL records are decoded into readable messages. The viewer understands common level/message logs, assistant/user/system messages, text and thinking blocks, tool calls and results, OpenAI-compatible completion/delta envelopes, stream-event content blocks, and SSE `data:` records. Consecutive text/thought/tool-input deltas are joined into continuous output. Unknown JSON is indented as data; malformed lines fall back to text. Errors retain their stack traces.
+JSON/JSONL records are decoded into readable messages. The viewer understands common level/message logs, assistant/user/system messages, text and thinking blocks, tool calls and results, OpenAI-compatible completion/delta envelopes, stream-event content blocks, and SSE `data:` records. Consecutive text/thought/tool-input deltas are joined into continuous output. Thinking-activity pings share one updating indicator. Tool calls show their description, project-relative file or short command preview; matching results show completion and line counts. Successful file reads omit source-file dumps. Large thoughts, text and diagnostics show bounded previews with an explicit notice; the source log retains every byte. Background tasks/progress appear as short status lines. Successful hook metadata and injected skill boilerplate are collapsed. Unknown JSON is indented as data; malformed lines fall back to text.
 
 Multiple completion choices retain their indexed structured representation so their text cannot be mixed together. Usage-only events and unsupported envelopes remain visible. A fragment that still resembles incomplete JSON after ten idle polls falls back to live text (about one second with the default poll interval), keeping shell-style prompts visible without waiting for completion.
 
-This is a presentation layer: raw `.log` files and existing orchestration consumers keep their original bytes. Timestamps indicate when the viewer presented the record; elapsed time measures monitoring time, not a separately measured GLM process runtime. The final status comes only from Claude Code's lifecycle report. Set `delayMs` on `close-agent-pane` (for example 1500) to leave the summary visible before closing.
+This is a presentation layer: raw `.log` files and existing orchestration consumers keep their original bytes. Timestamps use a record's `timestamp` or `written_at` when available (displayed in local time); metadata without one inherits the nearest earlier source timestamp. Otherwise the viewer uses display time. Elapsed time measures monitoring time, not a separately measured GLM process runtime. The final status comes only from Claude Code's lifecycle report. Set `delayMs` on `close-agent-pane` (for example 1500) to leave the summary visible before closing.
 
-Pending records are capped at 16 Ki characters. Oversized records stream as text; deeply nested or exceptionally wide JSON details have an explicit display-limit notice. Original files remain complete. Terminal controls are filtered **after** JSON decoding, including escaped OSC/clipboard commands. No shell commands are run to format output.
+Pending records are capped at 256 Ki characters, allowing large structured tool results to be parsed before summarizing. Oversized records stream as text; deeply nested or exceptionally wide JSON details have an explicit display-limit notice. JSON indentation expansion is capped at 64 Ki characters before falling back to compact data or a display-limit notice. Original files remain complete. Terminal controls are filtered **after** JSON decoding, including escaped OSC/clipboard commands. No shell commands are run to format output.
 
 Every viewer checks a private heartbeat lease; it stops within about 15 seconds of a server crash, or sooner when its control state is stopped. Output stalls have a 15-second bound. The server handles stdin EOF, SIGINT, SIGTERM and SIGHUP by draining queued operations, cancelling closure delays, stopping viewers and closing verified managed windows. A forced kill can leave exited viewer panes visible, depending on the iTerm2 profile's behavior after a command exits. No registry is adopted after restart.
+
+## Watch an existing GLM log
+
+The package also supplies a local read-only `glm-watch` CLI using the same formatter. It is independent of MCP and never launches or stops an agent. An older `~/.claude/bin/glm-watch` Bash/jq script does not automatically use this package; invoke this entrypoint or update that launcher explicitly.
+
+From a built checkout:
+
+```sh
+node dist/watch.js /absolute/path/to/agent.log
+node dist/watch.js -n /absolute/path/to/agent.log
+node dist/watch.js -n --full /absolute/path/to/agent.log
+```
+
+For the npm installation above:
+
+```sh
+"$HOME/.local/share/glm-agent-monitor/node_modules/.bin/glm-watch" /absolute/path/to/agent.log
+```
+
+Default behavior follows from the beginning, including later appends, truncation and rotation. `-n`/`--once` reads only the bytes present when the file opens and exits; `--full` expands messages and tool bodies while retaining metadata aggregation and display safety bounds. Color is automatic in a terminal; `--color` and `--no-color` override it. Without a path, it uses `/tmp/glm-agent-latest.log`, including an owned regular file selected through that alias. Ctrl-C stops only the viewer. Restart an already-running old watcher to use updated code.
+
+This CLI accepts an explicit local file argument from the shell, requires an owned regular file, reads in bounded chunks, and never writes to the log. It does not change the MCP server's managed-path restrictions or return file contents over MCP. It leaves the producer's existing log permissions and stdout consumers unchanged.
 
 ## Multi-agent workflow
 
@@ -302,5 +322,6 @@ You can manually run `Publish to npm` from Actions after selecting the exact ver
 - **Disk admission blocked:** complete outstanding agent lifecycle cleanup or inspect orphaned leases after confirming writers stopped. Never delete an active writer's log to make space.
 - **Custom root rejected:** remove symlinks from the configured ancestry and use private owner-only directories. The server rejects world/group-accessible managed files and directories.
 - **Output appears buffered:** GLM and its runtime control their own buffering when output is redirected. The monitor cannot force another process to flush. Keep the existing consumer/mirroring strategy and agent settings.
+- **Old `glm-watch` still dumps commands or hides results:** check the launcher path. A separate Bash/jq script must be replaced or pointed at `dist/watch.js`; updating MCP alone does not update it. Restart the viewer, then use compact mode by default or `--full` for detail.
 
 The OS user, root, installed Node runtime, repository build and iTerm2 installation/profile are trusted. Same-user malicious processes can modify application code, markers and files; filesystem checks reduce accidental and cross-user exposure but cannot sandbox a hostile owner racing path checks. iTerm2's own profile triggers, logging, integrations or network features are outside this server's control. Use a trusted, local profile without automatic output actions. See [SECURITY.md](SECURITY.md) for the full threat model.

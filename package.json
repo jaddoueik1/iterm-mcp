@@ -1,6 +1,6 @@
 {
   "name": "glm-agent-monitor-mcp",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "license": "MIT",
   "author": "Jad Doueik",
   "repository": { "type": "git", "url": "git+https://github.com/jaddoueik1/iterm-mcp.git" },
@@ -12,7 +12,7 @@
   "description": "Local stdio MCP server for isolated iTerm2 GLM log visualization",
   "type": "module",
   "engines": { "node": ">=22.16.0" },
-  "bin": { "glm-agent-monitor-mcp": "dist/index.js" },
+  "bin": { "glm-agent-monitor-mcp": "dist/index.js", "glm-watch": "dist/watch.js" },
   "scripts": {
     "build": "tsc && node scripts/copy-assets.mjs",
     "start": "node dist/index.js",

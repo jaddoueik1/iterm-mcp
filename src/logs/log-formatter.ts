@@ -1,9 +1,12 @@
+import { preview, shorten, summarizeTool, type ToolAction } from './compact-output.js';
+
 const reset = '\x1b[0m', dim = '\x1b[2m', bold = '\x1b[1m';
 const colors: Record<string, string> = {
   INFO: '\x1b[36m', DEBUG: '\x1b[90m', TRACE: '\x1b[90m', WARN: '\x1b[33m', ERROR: '\x1b[31m', FATAL: '\x1b[31m',
   ASSIST: '\x1b[34m', THINK: '\x1b[35m', TOOL: '\x1b[33m', INPUT: '\x1b[90m', RESULT: '\x1b[32m', USER: '\x1b[36m', SYSTEM: '\x1b[90m', DATA: '\x1b[90m',
 };
-export const maxRecordCharacters = 16 * 1024;
+export const maxRecordCharacters = 256 * 1024;
+const maxDetailCharacters = 16 * 1024;
 type RecordValue = Record<string, unknown>;
 const object = (value: unknown): RecordValue | undefined => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as RecordValue : undefined;
 const string = (value: unknown): string | undefined => typeof value === 'string' ? value : undefined;
@@ -40,11 +43,11 @@ function detail(value: unknown): string {
       }
       return child;
     }, 2) ?? '';
-    return limited.length <= maxRecordCharacters * 4 ? limited : limited.slice(0, maxRecordCharacters * 4) + '\n[display limit; original log preserved]';
+    return limited.length <= maxDetailCharacters * 4 ? limited : limited.slice(0, maxDetailCharacters * 4) + '\n[display limit; original log preserved]';
   }
   const compact = JSON.stringify(value) ?? '';
   const pretty = JSON.stringify(value, null, 2) ?? '';
-  return pretty.length <= maxRecordCharacters * 4 ? pretty : compact;
+  return pretty.length <= maxDetailCharacters * 4 ? pretty : compact;
 }
 function time(date: Date): string { return [date.getHours(), date.getMinutes(), date.getSeconds()].map(x => String(x).padStart(2, '0')).join(':'); }
 function duration(ms: number): string {
@@ -73,10 +76,17 @@ export class LogFormatter {
   private idleFlushes = 0;
   private deltaKind: string | undefined;
   private deltaEndsWithNewline = false;
-  constructor(private clock: () => Date = () => new Date()) {}
+  private activity = 0;
+  private cwd: string | undefined;
+  private sourceDate: Date | undefined;
+  private lastSourceDate: Date | undefined;
+  private resultMetadata: RecordValue | undefined;
+  private tools = new Map<string, ToolAction>();
+  private compact: boolean;
+  constructor(private clock: () => Date = () => new Date(), options: { compact?: boolean } = {}) { this.compact = options.compact ?? true; }
 
   private prefix(kind?: string): string {
-    const stamp = time(this.clock());
+    const stamp = time(this.sourceDate ?? this.clock());
     return kind ? `${dim}${stamp}${reset} ${colors[kind] ?? colors.INFO}${kind.padEnd(6)}${reset} ` : `${stamp} │ `;
   }
   private closeDelta(): string {
@@ -85,7 +95,27 @@ export class LogFormatter {
     return `${reset}${this.deltaEndsWithNewline ? '' : '\r\n'}`;
   }
   private block(kind: string, text: string): string {
-    return this.closeDelta() + this.prefix(kind) + text.replaceAll('\n', '\n         │ ') + '\r\n';
+    if (this.compact && kind === 'USER' && text.startsWith('Base directory for this skill:')) text = `Skill context loaded · ${text.split('\n').length} lines`;
+    if (this.compact) text = preview(text, kind === 'THINK' ? 3 : kind === 'ASSIST' ? 16 : 8, kind === 'THINK' ? 360 : kind === 'ASSIST' ? 1800 : 1000);
+    return this.closeDelta() + this.prefix(kind) + text.replaceAll('\n', '\n              │ ') + '\r\n';
+  }
+  private finishActivity(): string {
+    if (!this.activity) return '';
+    const count = this.activity; this.activity = 0;
+    return `\r${this.prefix('THINK')}Thinking · ${count.toLocaleString('en-US')} activity updates        \r\n`;
+  }
+  private toolResult(item: RecordValue, depth = 0): string {
+    if (!this.compact) return this.content(item.content ?? item.output, item.is_error === true ? 'ERROR' : 'RESULT', depth + 1);
+    const id = string(item.tool_use_id), action = id ? this.tools.get(id) : undefined;
+    if (id) this.tools.delete(id);
+    const content = item.content ?? item.output;
+    const body = typeof content === 'string' ? content : detail(content);
+    const file = object(this.resultMetadata?.file);
+    const count = typeof file?.numLines === 'number' && Number.isSafeInteger(file.numLines) && file.numLines >= 0 ? file.numLines : body ? body.split('\n').length : 0;
+    const failed = item.is_error === true;
+    let output = this.block(failed ? 'ERROR' : 'RESULT', `${action?.title ?? 'Tool result'} · ${failed ? 'failed' : 'done'}${count ? ` · ${count} lines` : ''}`);
+    if (body && (failed || action?.name !== 'Read')) output += this.block(failed ? 'ERROR' : 'RESULT', preview(body, failed ? 6 : 3, failed ? 900 : 400));
+    return output;
   }
   private delta(kind: string, text: string, key = kind): string {
     if (!text) return '';
@@ -103,14 +133,24 @@ export class LogFormatter {
     const type = string(item.type);
     if (type === 'tool_use' || type === 'function_call' || type === 'tool_call') {
       const input = item.input ?? item.arguments ?? item.args;
+      const action = summarizeTool({ ...item, input }, this.cwd);
+      const id = string(item.id);
+      if (id && id.length <= 256) {
+        if (this.tools.size >= 512) this.tools.delete(this.tools.keys().next().value!);
+        this.tools.set(id, action);
+      }
+      if (this.compact) {
+        const known = /^(Read|Write|Edit|Skill|Grep|Glob)$/i.test(action.name);
+        return this.block('TOOL', `${action.title}${action.preview ? '\n' + action.preview : input === undefined || known ? '' : '\n' + preview(detail(input), 3, 250)}`);
+      }
       return this.block('TOOL', `${string(item.name) ?? 'tool'}${input === undefined ? '' : `\n${detail(input)}`}`);
     }
-    if (type === 'tool_result') return this.content(item.content ?? item.output, item.is_error === true ? 'ERROR' : 'RESULT', depth + 1);
+    if (type === 'tool_result') return this.toolResult(item, depth);
     const text = string(item.thinking) ?? string(item.reasoning_content) ?? string(item.text) ?? string(item.content);
     return text === undefined ? this.block(kind === 'ASSIST' ? 'DATA' : kind, detail(item)) : this.block(type === 'thinking' || type === 'reasoning' ? 'THINK' : kind, text);
   }
-  private message(item: RecordValue): string {
-    let output = item.content === null || item.content === undefined ? '' : this.content(item.content, roleKind(item.role) ?? 'ASSIST');
+  private message(item: RecordValue, fallbackKind = 'ASSIST'): string {
+    let output = item.content === null || item.content === undefined ? '' : this.content(item.content, roleKind(item.role) ?? fallbackKind);
     const legacy = object(item.function_call);
     if (legacy) output += this.content({ type: 'function_call', name: legacy.name, arguments: legacy.arguments });
     if (Array.isArray(item.tool_calls)) for (const call of item.tool_calls) {
@@ -119,11 +159,31 @@ export class LogFormatter {
     }
     return output || this.block('DATA', detail(item));
   }
-  private structured(value: unknown): string {
+  private structured(value: unknown, depth = 0): string {
+    if (depth > 8) return this.block('DATA', detail(value));
     const item = object(value);
     if (!item) return this.block('DATA', detail(value));
     const type = string(item.type), event = object(item.event);
-    if (type === 'stream_event' && event) return this.structured(event);
+    if (type === 'system' && item.subtype === 'thinking_tokens') {
+      this.activity++;
+      return this.activity === 1 ? this.closeDelta() + this.prefix('THINK') + 'Thinking…' : '';
+    }
+    if (type === 'system' && item.subtype === 'init') {
+      this.cwd = string(item.cwd);
+      return this.block('SYSTEM', `Session started${typeof item.model === 'string' ? ' · ' + shorten(item.model) : ''}`);
+    }
+    if (type === 'system' && item.subtype === 'hook_started') return '';
+    if (type === 'system' && item.subtype === 'hook_response') {
+      const failed = item.outcome === 'error' || (typeof item.exit_code === 'number' && item.exit_code !== 0);
+      return failed ? this.block('ERROR', `Hook ${shorten(string(item.hook_name) ?? 'startup')} failed\n${string(item.stderr) ?? string(item.output) ?? ''}`) : '';
+    }
+    if (type === 'system' && item.subtype === 'task_started') return this.block('SYSTEM', `Task started · ${shorten(string(item.description) ?? 'background command')}`);
+    if (type === 'system' && item.subtype === 'task_notification') return this.block(item.status === 'failed' ? 'ERROR' : 'RESULT', `Task ${shorten(string(item.status) ?? 'updated', 30)} · ${shorten(string(item.summary) ?? 'background command')}`);
+    if (type === 'tool_progress') {
+      const seconds = typeof item.elapsed_time_seconds === 'number' && Number.isFinite(item.elapsed_time_seconds) ? Math.max(0, Math.floor(item.elapsed_time_seconds)) : undefined;
+      return this.block('TOOL', `${shorten(string(item.description) ?? string(item.tool_name) ?? 'Tool')} · running${seconds === undefined ? '' : ` · ${seconds}s`}`);
+    }
+    if (type === 'stream_event' && event) return this.structured(event, depth + 1);
     if (type === 'content_block_delta') {
       const delta = object(item.delta);
       if (delta) {
@@ -159,8 +219,8 @@ export class LogFormatter {
       return rendered || this.block('DATA', detail(item));
     }
     const message = object(item.message);
-    if (message) return this.message(message);
-    if (type === 'tool_result') return this.content(item.content ?? item.output, item.is_error === true ? 'ERROR' : 'RESULT');
+    if (message) return this.message(message, roleKind(type) ?? 'ASSIST');
+    if (type === 'tool_result') return this.toolResult(item);
     if (type === 'tool_use' || type === 'function_call' || type === 'tool_call') return this.content(item);
     const error = object(item.error);
     if (item.error !== undefined || type === 'error') {
@@ -194,8 +254,19 @@ export class LogFormatter {
     const payload = line.trim().replace(/^data:\s*/, '');
     if (/^data:\s*/.test(line.trim()) && payload === '[DONE]') return this.closeDelta();
     let value: unknown;
-    try { value = JSON.parse(payload); } catch { return this.plain(line, true); }
-    return this.structured(value);
+    try { value = JSON.parse(payload); } catch { this.sourceDate = undefined; return this.finishActivity() + this.plain(line, true); }
+    return this.render(value);
+  }
+  private render(value: unknown): string {
+    const item = object(value), timestamp = item?.timestamp ?? item?.written_at;
+    if (typeof timestamp === 'string' && timestamp.length <= 64) {
+      const date = new Date(timestamp);
+      if (Number.isFinite(date.getTime())) this.lastSourceDate = date;
+    }
+    this.sourceDate = this.lastSourceDate;
+    this.resultMetadata = object(item?.tool_use_result);
+    const activity = item?.type === 'system' && item.subtype === 'thinking_tokens';
+    return (activity ? '' : this.finishActivity()) + this.structured(value);
   }
   push(input: string): string {
     if (input.length) this.idleFlushes = 0;
@@ -234,7 +305,7 @@ export class LogFormatter {
       try {
         const value: unknown = JSON.parse(trimmed);
         this.records++; this.pending = ''; this.skipSeparator = true;
-        return this.structured(value);
+        return this.render(value);
       } catch {
         // Common human-readable progress prefixes are not partial JSON arrays.
         if (!/^\[(?:[A-Za-z][A-Za-z _-]*|\d+\/\d+)\]/.test(trimmed) && ++this.idleFlushes < 10) return '';
@@ -247,6 +318,6 @@ export class LogFormatter {
     let output = '';
     if (this.pending) { output = this.record(this.pending); this.pending = ''; }
     if (this.passthrough) { output += `${this.plainColored ? reset : ''}\r\n`; this.passthrough = false; }
-    return output + this.closeDelta();
+    return output + this.finishActivity() + this.closeDelta();
   }
 }

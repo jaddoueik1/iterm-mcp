@@ -53,8 +53,21 @@ test('production entrypoint exits gracefully on EOF and SIGTERM without starting
     let stdout = '', stderr = ''; child.stdout.on('data', d => { stdout += d; }); child.stderr.on('data', d => { stderr += d; });
     const exit = once(child, 'exit');
     if (mode === 'eof') child.stdin.end();
-    else { await new Promise(r => setTimeout(r, 400)); child.kill('SIGTERM'); }
+    else {
+      // Wait for the protocol response, not an assumed startup duration under CPU load.
+      await new Promise((ready, fail) => {
+        const timer = setTimeout(() => fail(new Error('Server did not initialize')), 10000);
+        const inspect = () => {
+          if (stdout.includes('"id":1')) { clearTimeout(timer); child.stdout.off('data', inspect); ready(); }
+        };
+        child.stdout.on('data', inspect);
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'shutdown-readiness-test', version: '1.0.0' } } }) + '\n');
+      });
+      child.kill('SIGTERM');
+    }
     const [code, signal] = await exit;
-    assert.equal(code, 0, stderr); assert.equal(signal, null); assert.equal(stdout, '');
+    assert.equal(code, 0, stderr); assert.equal(signal, null);
+    if (mode === 'eof') assert.equal(stdout, '');
+    else assert.ok(JSON.parse(stdout.trim()).result.serverInfo);
   }
 });
