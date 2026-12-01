@@ -56,4 +56,12 @@ The package was subsequently prepared for public distribution without changing r
 
 The lockfile audit still reports 118 permissively licensed packages and npm's full advisory audit reports zero vulnerabilities. Official checkout/setup-node Actions use verified immutable commit hashes and MIT licenses. An independent read-only distribution review reported no Critical or Important findings; its documentation-link finding was corrected before release.
 
-The GitHub Actions matrix and release workflows must still be observed after pushing. npmjs.com publication requires separately configured npm authorization; no local npm login existed during preparation. The versioned GitHub Release `.tgz` is an npm-compatible distribution independent of npmjs account credentials.
+The initial source and workflows were pushed to `jaddoueik1/iterm-mcp`; annotated tag `v1.0.0` identifies commit `280a332`. Hosted release jobs did not start, so no hosted CI success is claimed. The locally built and tested npm tarball was uploaded directly to the public [v1.0.0 release](https://github.com/jaddoueik1/iterm-mcp/releases/tag/v1.0.0), without moving/reusing the tag.
+
+The actual public download URL was then exercised using `npx --yes --ignore-scripts` from outside the checkout. An official MCP client successfully connected, listed all five tools and received empty-workspace metadata. No agent or iTerm2 window was launched during that published-package check. The 29,969-byte uploaded asset's SHA-256 matches the local tarball:
+
+```text
+5d4f40a1971218baad6e7933b81e18562a1f6e5eb52db32d9b94e5208960e61a
+```
+
+npmjs.com publication requires separately configured npm authorization; no local npm login or repository NPM_TOKEN was configured. The published GitHub Release `.tgz` is an npm-compatible distribution independent of npmjs account credentials. The included workflows remain available once hosted execution and npm authorization are enabled.
