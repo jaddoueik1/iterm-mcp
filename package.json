@@ -1,0 +1,27 @@
+{
+  "name": "glm-agent-monitor-mcp",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "Jad Doueik",
+  "repository": { "type": "git", "url": "git+https://github.com/jaddoueik1/iterm-mcp.git" },
+  "homepage": "https://github.com/jaddoueik1/iterm-mcp#readme",
+  "bugs": { "url": "https://github.com/jaddoueik1/iterm-mcp/issues" },
+  "keywords": ["mcp", "iterm2", "claude-code", "glm", "log-monitor", "macos"],
+  "files": ["dist/", "skills/", "examples/mirror-output.mjs", "README.md", "SECURITY.md", "LICENSE", ".mcp.json.example", ".mcp.local.json.example", ".mcp.npm.json.example"],
+  "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
+  "description": "Local stdio MCP server for isolated iTerm2 GLM log visualization",
+  "type": "module",
+  "engines": { "node": ">=22.16.0" },
+  "bin": { "glm-agent-monitor-mcp": "dist/index.js" },
+  "scripts": {
+    "build": "tsc && node scripts/copy-assets.mjs",
+    "start": "node dist/index.js",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "test:package": "npm run build && node --test tests/package.integration.mjs",
+    "test:macos": "npm run build && GLM_MONITOR_MACOS_TESTS=1 node --test tests/macos.integration.mjs",
+    "audit:licenses": "node scripts/audit-licenses.mjs",
+    "prepack": "npm run build"
+  },
+  "dependencies": { "@modelcontextprotocol/sdk": "1.32.2", "zod": "4.6.7" },
+  "devDependencies": { "@types/node": "22.19.0", "typescript": "7.0.2" }
+}

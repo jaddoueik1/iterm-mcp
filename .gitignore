@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.DS_Store
+.mcp.json
+.npmrc
+.env
+.env.*
+*.tgz
+artifacts/

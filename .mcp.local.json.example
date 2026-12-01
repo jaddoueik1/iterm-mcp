@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "glm-agent-monitor": {
+      "type": "stdio",
+      "command": "/usr/bin/env",
+      "args": ["-i", "HOME=${HOME}", "PATH=/usr/bin:/bin", "/ABSOLUTE/PATH/TO/node", "/ABSOLUTE/PATH/TO/iterm-mcp/dist/index.js"]
+    }
+  }
+}

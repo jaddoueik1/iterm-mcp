@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, realpath, rm, appendFile, utimes, symlink, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { Writable } from 'node:stream';
+import { LogManager } from '../dist/logs/log-manager.js';
+import { runViewer } from '../dist/logs/log-viewer.js';
+
+test('fixed viewer streams bounded chunks, handles UTF-8/ANSI and displays metadata as data', async t => {
+  const dir = await mkdtemp(join(await realpath(tmpdir()), 'glm-viewer-'));
+  const logs = await LogManager.create(join(dir, 'monitor'));
+  t.after(async () => { await logs.dispose(); await rm(dir, { recursive: true, force: true }); });
+  const workspaceId = randomUUID(), paneId = randomUUID();
+  const path = await logs.createLog(workspaceId, 'a');
+  const control = { workspaceId, paneId, phase: 'active', agentId: 'a', agentName: '$(not a command)', taskDescription: '" & quit' };
+  await logs.writeControl(control);
+  let output = '', largest = 0;
+  const stream = new Writable({ highWaterMark: 1, write(chunk, encoding, done) { largest = Math.max(largest, chunk.length); output += chunk.toString(); setTimeout(done, 1); } });
+  const abort = new AbortController();
+  const viewer = runViewer(logs.root, logs.instanceId, workspaceId, paneId, stream, abort.signal, 10);
+  await appendFile(path, '\u001b[31m' + 'é'.repeat(50000) + '\u001b[0m\n\u001b]52;c;hidden\u0007');
+  const deadline = Date.now() + 4000;
+  while (!output.includes('\u001b[0m') && Date.now() < deadline) await new Promise(r => setTimeout(r, 10));
+  await logs.writeControl({ ...control, phase: 'finished', status: 'completed', exitCode: 0 });
+  while (!output.includes('completed') && Date.now() < deadline) await new Promise(r => setTimeout(r, 10));
+  await logs.stopControl(workspaceId, paneId); await viewer;
+  assert.ok(output.includes('$(not a command)')); assert.ok(output.includes('" & quit'));
+  assert.ok(output.includes('é'.repeat(50000))); assert.ok(output.includes('\u001b[31m'));
+  assert.ok(output.includes('completed')); assert.equal(output.includes('hidden'), false);
+  assert.ok(largest <= 65536);
+});
+
+test('viewer exits on a stale server lease and rejects symbolic-link control escapes', async t => {
+  const dir = await mkdtemp(join(await realpath(tmpdir()), 'glm-viewer-lease-'));
+  const logs = await LogManager.create(join(dir, 'monitor'));
+  t.after(async () => { await logs.dispose(); await rm(dir, { recursive: true, force: true }); });
+  const workspaceId = randomUUID(), paneId = randomUUID();
+  await logs.writeControl({ workspaceId, paneId, phase: 'waiting' });
+  await logs.dispose();
+  const leasePath = join(logs.instanceDir, 'lease.json'), old = new Date(Date.now() - 20000);
+  await utimes(leasePath, old, old);
+  const output = new Writable({ write(chunk, encoding, done) { done(); } });
+  await runViewer(logs.root, logs.instanceId, workspaceId, paneId, output);
+  const now = new Date(); await utimes(leasePath, now, now);
+  const controlPath = join(logs.instanceDir, 'panes', `${paneId}.json`);
+  await unlink(controlPath);
+  const foreign = join(dir, 'foreign'); await writeFile(foreign, 'private', { mode: 0o600 });
+  await symlink(foreign, controlPath);
+  await assert.rejects(runViewer(logs.root, logs.instanceId, workspaceId, paneId, output));
+});
